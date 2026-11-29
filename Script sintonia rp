@@ -1,0 +1,893 @@
+local Players=game:GetService("Players")
+local RunService=game:GetService("RunService")
+local UserInput=game:GetService("UserInputService")
+local StarterGui=game:GetService("StarterGui")
+local CoreGui=game:GetService("CoreGui")
+local HttpService=game:GetService("HttpService")
+local TweenService=game:GetService("TweenService")
+local ReplicatedStorage=game:GetService("ReplicatedStorage")
+local LocalPlayer=Players.LocalPlayer
+local PlayerGui=LocalPlayer:WaitForChild("PlayerGui")
+local function GetSafeUIContainer()
+local ok,c=pcall(function()return(gethui and gethui())or CoreGui end)
+if ok and c then return c end
+return PlayerGui
+end
+local HAS_DRAWING=false
+do
+local ok=pcall(function()
+if not Drawing or not Drawing.new then error("no") end
+local p=Drawing.new("Square");p.Visible=false;p:Remove()
+end)
+HAS_DRAWING=ok
+end
+local Config={Aimbot=false,SilentAim=false,ShowAimbotBtn=false,ShowSilentBtn=false,SafezoneCheckAimbot=false,SafezoneCheckSilent=false,SafezoneCheckKillaura=false,IgnoreADM=true,TargetPart="Head",HitChance=100,BodyShotsBeforeHead=0,PrioLessHealth=false,PrioClosest=true,Smoothness=0.25,TargetLock=false,Wallbang=false,ThroughCars=false,IgnoreTires=false,ExtendedRange=false,MaxRange=4159,MultiHit=false,MaxTargetsPerShot=1,IgnoreWalls=false,IgnoreDead=true,IgnoreFriends=false,HideFOV=false,FOVCircle=true,RainbowFOV=false,FOVRadius=150,BoxESP=false,BoxESPv2=false,BoxESP3D=false,HealthBar=false,HPBarPosition="Lado",NameESP=false,DistanceESP=false,RankESP=false,AvatarLensESP=false,AvatarLensSize=40,ToolESP=false,ToolESPv2=false,SkeletonESP=false,PlayerHighlight=false,DynamicESP=false,HeadDotESP=false,ViewLineESP=false,ChineseHatESP=false,RainbowESP=false,CustomColorESP=true,ESPColorName="Vermelho",ESPColor=Color3.fromRGB(255,45,45),BoxThickness=2,MaxESPDistance=1000,TeamCheck=false,Tracers=false,TracerOrigin="Chao",TracerTarget="Tronco",TweenSpeed=26,AutoCollectTools=false,AutoGari=false,AutoPesca=false,AutoEssencia=false,SpeedBypassEnabled=false,SpeedBoostAmount=8,SmartFlyEnabled=false,SmartFlySpeed=24,StaffCounter=true,StaffJoinAlert=true,StaffLeaveAlert=true,AutoLockpick=false,NoLockpickBlur=false,MoreLockpickTime=false,InstantLockpick=false,FreeCamera=false,FreeCamSpeed=100,FPSUnlocker=false,FPSLimit=1000,UnlimitedFPS=false,AuraAlgemar=false,Shots=0,Hits=0,Misses=0,Headshots=0,BodyHits=0,Kills=0,SessionStart=os.time(),AccentColor=Color3.fromRGB(235,45,45),UIScale=1,UITransparency=0.08,Draggable=true,ReopenButton=true,FPS=0,Ping=0,PlayerCount=0,MatchTimer=0}
+local VisualCache,IgnoredPlayers,StaffList={},{},{}
+local FOVCircleObj,GUI,TabButtons,CurrentTab,ShotsOnCurrent,lastESPClock,RefreshAllUI,RefreshProfilesUI=nil,nil,{},"PVP",0,0,nil,nil
+local MemoryStore,ActiveTween,CancelTweenFlag,lastSpeedTick,savedGravity={},nil,false,0,workspace.Gravity
+local WEAPON_DROP_NAMES={"fuzilphantom","fuziltrovao","oitao","pt","natalina"}
+local function SafeRemove(o)
+if o==nil then return end
+pcall(function()if typeof(o)=="Instance" then o:Destroy()else o.Visible=false;if o.Remove then o:Remove()end end end)
+end
+local function Notify(t,x,d)
+pcall(function()StarterGui:SetCore("SendNotification",{Title=t,Text=x,Duration=d or 4})end)
+end
+local function GetESPColorByName(n)
+local m={Vermelho=Color3.fromRGB(255,45,45),Verde=Color3.fromRGB(40,255,90),Ciano=Color3.fromRGB(0,235,255),Amarelo=Color3.fromRGB(255,230,0),Roxo=Color3.fromRGB(190,70,255),Branco=Color3.fromRGB(255,255,255)}
+return m[n] or Color3.fromRGB(255,45,45)
+end
+local function MatchesWeaponName(s)
+local l=tostring(s or ""):lower()
+for _,w in ipairs(WEAPON_DROP_NAMES)do if l:find(w,1,true)then return true end end
+return false
+end
+local function ResetFlyPhysics() pcall(function()workspace.Gravity=savedGravity end)end
+RunService.Heartbeat:Connect(function(dt)
+local char=LocalPlayer.Character
+local hum=char and char:FindFirstChildOfClass("Humanoid")
+local hrp=char and char:FindFirstChild("HumanoidRootPart")
+if not char or not hum or not hrp or hum.Health<=0 then ResetFlyPhysics();return end
+if Config.SpeedBypassEnabled and not Config.SmartFlyEnabled then
+local now=os.clock()
+if now-lastSpeedTick>=0.12 then
+lastSpeedTick=now
+local md=hum.MoveDirection
+if md.Magnitude>0.1 then
+local ds=math.clamp(16+Config.SpeedBoostAmount,16,30)
+local sd=math.clamp((ds-hum.WalkSpeed)*0.45,-3,3)
+hum.WalkSpeed=math.clamp(hum.WalkSpeed+sd,16,ds)
+elseif hum.WalkSpeed>18 then hum.WalkSpeed=math.max(16,hum.WalkSpeed-2)end
+end
+end
+if Config.SmartFlyEnabled then
+if workspace.Gravity~=0 then savedGravity=workspace.Gravity;workspace.Gravity=0 end
+local cam=workspace.CurrentCamera
+local mv=Vector3.zero
+if hum.MoveDirection.Magnitude>0.05 and cam then
+local lf=Vector3.new(cam.CFrame.LookVector.X,0,cam.CFrame.LookVector.Z)
+local rf=Vector3.new(cam.CFrame.RightVector.X,0,cam.CFrame.RightVector.Z)
+if lf.Magnitude>0.01 then lf=lf.Unit end
+if rf.Magnitude>0.01 then rf=rf.Unit end
+local vb=cam.CFrame.LookVector.Y*0.65
+local fa=math.max(0,hum.MoveDirection:Dot(lf))
+mv+=(lf*hum.MoveDirection:Dot(lf))+(rf*hum.MoveDirection:Dot(rf))+Vector3.new(0,vb*fa,0)
+end
+if UserInput:IsKeyDown(Enum.KeyCode.Space)then mv+=Vector3.new(0,0.8,0)
+elseif UserInput:IsKeyDown(Enum.KeyCode.LeftControl)or UserInput:IsKeyDown(Enum.KeyCode.C)then mv-=Vector3.new(0,0.8,0)end
+local sp=math.clamp(Config.SmartFlySpeed or 24,10,36)
+if mv.Magnitude>0.05 then
+local dp=mv.Unit*sp*math.min(dt,0.05)
+local lt=cam and(hrp.Position+Vector3.new(cam.CFrame.LookVector.X,0,cam.CFrame.LookVector.Z))or(hrp.Position+mv)
+hrp.CFrame=CFrame.new(hrp.Position+dp,lt)
+end
+hrp.AssemblyLinearVelocity=Vector3.zero;hrp.AssemblyAngularVelocity=Vector3.zero
+elseif workspace.Gravity==0 then ResetFlyPhysics()end
+end)
+local function StopCurrentTween()
+CancelTweenFlag=true
+if ActiveTween then pcall(function()ActiveTween:Cancel()end);ActiveTween=nil end
+end
+local function GetTargetPosition(t)
+if typeof(t)=="Vector3" then return t
+elseif typeof(t)=="CFrame" then return t.Position
+elseif typeof(t)=="Instance" then
+if t:IsA("BasePart")then return t.Position
+elseif t:IsA("Model")then local p=t.PrimaryPart or t:FindFirstChildWhichIsA("BasePart",true);if p then return p.Position end
+elseif t:IsA("Attachment")then return t.WorldPosition
+else
+local pp=t:FindFirstAncestorWhichIsA("BasePart");if pp then return pp.Position end
+local pm=t:FindFirstAncestorWhichIsA("Model");if pm then local p=pm.PrimaryPart or pm:FindFirstChildWhichIsA("BasePart",true);if p then return p.Position end end
+end
+end
+return nil
+end
+local function RayBlocked(o,d)
+if d.Magnitude<0.05 then return false end
+local params=RaycastParams.new();params.FilterType=Enum.RaycastFilterType.Exclude;params.FilterDescendantsInstances={LocalPlayer.Character}
+return workspace:Raycast(o,d,params)~=nil
+end
+local function ChooseSteerVector(hrp,dd,sd,ps)
+local fd=Vector3.new(dd.X,0,dd.Z)
+if fd.Magnitude<0.05 then return dd.Unit*sd,ps end
+local u=fd.Unit;local rv=Vector3.new(-u.Z,0,u.X);local o=hrp.Position+Vector3.new(0,1.2,0)
+if not RayBlocked(o,u*(sd+2.5))then return u*sd,ps end
+for _,side in ipairs({ps,-ps})do
+local dd2=(u*0.65+rv*(side*0.75)).Unit
+if not RayBlocked(o,dd2*(sd+2.5))then return dd2*sd,side end
+local pside=rv*side
+if not RayBlocked(o,pside*(sd+2))then return pside*sd,side end
+end
+local us=Vector3.new(0,2.5,0)+u*(sd*0.5)
+if not RayBlocked(o,us)then return us,-ps end
+return rv*(-ps)*sd,-ps
+end
+local function SafeTweenAvoid(target,so,cf)
+local char=LocalPlayer.Character
+local hrp=char and char:FindFirstChild("HumanoidRootPart")
+local hum=char and char:FindFirstChildOfClass("Humanoid")
+local dp=GetTargetPosition(target)
+if not hrp or not hum or hum.Health<=0 or not dp then return false end
+CancelTweenFlag=false
+local sp=math.clamp(so or Config.TweenSpeed or 26,12,36)
+local ss,sc,mt=1,os.clock(),50
+while not CancelTweenFlag do
+if cf and not cf()then StopCurrentTween();return false end
+if not hrp or not hrp.Parent or not hum or hum.Health<=0 or os.clock()-sc>mt then StopCurrentTween();return false end
+local gc=dp+Vector3.new(0,2,0);local tg=gc-hrp.Position;local dist=tg.Magnitude
+if dist<=4.5 then StopCurrentTween();return true end
+local step=math.min(dist,5);local sv,cs=ChooseSteerVector(hrp,tg,step,ss);ss=cs
+local np=hrp.Position+sv;local dur=math.clamp(sv.Magnitude/sp,0.09,1.5)
+local tw=TweenService:Create(hrp,TweenInfo.new(dur,Enum.EasingStyle.Linear,Enum.EasingDirection.Out),{CFrame=CFrame.new(np,np+Vector3.new(tg.X,0,tg.Z))})
+ActiveTween=tw;local done=false;local conn=tw.Completed:Connect(function()done=true end);tw:Play()
+while not done do
+if CancelTweenFlag or (cf and not cf())or not hrp or not hrp.Parent or hum.Health<=0 then pcall(function()tw:Cancel()end);if conn then conn:Disconnect()end;ActiveTween=nil;return false end
+hrp.AssemblyLinearVelocity=Vector3.zero;hrp.AssemblyAngularVelocity=Vector3.zero;task.wait(0.04)
+end
+if conn then conn:Disconnect()end;ActiveTween=nil;task.wait(0.04)
+end
+return false
+end
+local function TriggerObjectInteract(ro)
+if not ro then return false end
+local inter,cands=false,{}
+if typeof(ro)=="Instance" then
+if ro:IsA("ProximityPrompt")or ro:IsA("ClickDetector")then table.insert(cands,ro)end
+for _,d in ipairs(ro:GetDescendants())do if d:IsA("ProximityPrompt")or d:IsA("ClickDetector")then table.insert(cands,d)end end
+if ro.Parent then for _,s in ipairs(ro.Parent:GetDescendants())do if s:IsA("ProximityPrompt")or s:IsA("ClickDetector")then table.insert(cands,s)end end end
+end
+for _,obj in ipairs(cands)do
+if obj:IsA("ProximityPrompt")and obj.Enabled then
+pcall(function()if fireproximityprompt then fireproximityprompt(obj)else obj:InputHoldBegin();task.wait(math.max(obj.HoldDuration or 0,0.05));obj:InputHoldEnd()end end)
+inter=true;task.wait(0.25)
+elseif obj:IsA("ClickDetector")then
+pcall(function()if fireclickdetector then fireclickdetector(obj)end end)
+inter=true;task.wait(0.25)
+end
+end
+return inter
+end
+local function IsGuiVisibleInHierarchy(g)
+local cur=g
+while cur do
+if cur:IsA("ScreenGui")and not cur.Enabled then return false end
+if cur:IsA("GuiObject")and not cur.Visible then return false end
+cur=cur.Parent
+end
+return true
+end
+local function IsGreenButton(b)
+if not b or not(b:IsA("TextButton")or b:IsA("ImageButton"))then return false end
+local c=b.BackgroundColor3
+if c and c.G>c.R+0.12 and c.G>c.B+0.08 then return true end
+local t=b:IsA("TextButton")and b.Text:lower() or ""
+return (t:find("confirm",1,true)or t:find("comprar",1,true)or t:find("ok",1,true)or t:find("sim",1,true))~=nil
+end
+local function FireButtonClick(b)
+if not b then return false end
+local fired=false
+pcall(function()
+if firesignal then for _,sn in ipairs({"MouseButton1Click","Activated","TouchTap"})do if b[sn] then firesignal(b[sn]);fired=true end end end
+if getconnections then for _,sn in ipairs({"MouseButton1Click","Activated","TouchTap"})do if b[sn] then for _,cn in ipairs(getconnections(b[sn]))do pcall(function()cn:Fire()end);fired=true end end end end
+end)
+return fired
+end
+local function FindQuantityModalAndGreenButton()
+local bi,bg=nil,nil
+for _,gr in ipairs({PlayerGui,CoreGui})do
+pcall(function()
+for _,box in ipairs(gr:GetDescendants())do
+if box:IsA("TextBox")and IsGuiVisibleInHierarchy(box)then
+local par=box.Parent
+for _=1,4 do
+if not par then break end
+local pt=""
+for _,d in ipairs(par:GetDescendants())do if d:IsA("TextLabel")or d:IsA("TextButton")or d:IsA("TextBox")then pt=pt.." "..(d.Text or ""):lower()end end
+if pt:find("quantidade",1,true)or pt:find("enviar",1,true)or box.PlaceholderText:lower():find("quant",1,true)then
+bi=box
+for _,cb in ipairs(par:GetDescendants())do if IsGuiVisibleInHierarchy(cb)and IsGreenButton(cb)then bg=cb;break end end
+break
+end
+par=par.Parent
+end
+if bi then break end
+end
+end
+end)
+if bi then break end
+end
+return bi,bg
+end
+local function FindTopRightConfirmGreenButton()
+local cam=workspace.CurrentCamera;local vp=cam and cam.ViewportSize or Vector2.new(1280,720)
+for _,gr in ipairs({PlayerGui,CoreGui})do
+local found=nil
+pcall(function()
+for _,obj in ipairs(gr:GetDescendants())do
+if IsGuiVisibleInHierarchy(obj)and IsGreenButton(obj)then
+local cx=obj.AbsolutePosition.X+obj.AbsoluteSize.X*0.5;local cy=obj.AbsolutePosition.Y+obj.AbsoluteSize.Y*0.5
+if cx>=vp.X*0.52 and cy<=vp.Y*0.45 then found=obj;return end
+end
+end
+end)
+if found then return found end
+end
+return nil
+end
+local function CompleteQuantityPurchaseFlow()
+local qb,gb=nil,nil
+for _=1,15 do qb,gb=FindQuantityModalAndGreenButton();if qb or gb then break end;task.wait(0.2)end
+if qb then pcall(function()qb:CaptureFocus();qb.Text="1";if firesignal then firesignal(qb.FocusLost,false)end;qb:ReleaseFocus()end);task.wait(0.2)end
+if gb then FireButtonClick(gb)
+else
+for _,gr in ipairs({PlayerGui,CoreGui})do pcall(function()for _,obj in ipairs(gr:GetDescendants())do if IsGuiVisibleInHierarchy(obj)and IsGreenButton(obj)then FireButtonClick(obj);return end end end)end
+end
+for _=1,18 do local cg=FindTopRightConfirmGreenButton();if cg then task.wait(0.15);FireButtonClick(cg);return true end;task.wait(0.2)end
+return gb~=nil
+end
+local function AttemptPurchaseItem(ik,af)
+local sk,matches={"comprar","loja","mercado","vendedor","npc","shop","buy"},{}
+for _,obj in ipairs(workspace:GetDescendants())do
+if obj:IsA("ProximityPrompt")or obj:IsA("ClickDetector")then
+local cb=(obj.Name.." "..(obj:IsA("ProximityPrompt")and(obj.ActionText.." "..obj.ObjectText)or "").." "..(obj.Parent and obj.Parent.Name or "")):lower()
+local hs,hi=false,false
+for _,s in ipairs(sk)do if cb:find(s,1,true)then hs=true;break end end
+for _,i in ipairs(ik)do if cb:find(i,1,true)then hi=true;break end end
+if hs or hi then local pos=GetTargetPosition(obj);if pos then table.insert(matches,{obj=obj,pos=pos,priority=(hs and hi)and 1 or 2})end end
+end
+end
+table.sort(matches,function(a,b)return a.priority<b.priority end)
+local char=LocalPlayer.Character;local hrp=char and char:FindFirstChild("HumanoidRootPart")
+if hrp and #matches>0 then
+local ch=matches[1]
+if(hrp.Position-ch.pos).Magnitude>6 then SafeTweenAvoid(ch.pos,Config.TweenSpeed,af)end
+TriggerObjectInteract(ch.obj);task.wait(0.35)
+end
+return CompleteQuantityPurchaseFlow()
+end
+local function FindWeaponDropTargets()
+local list,seen={},{}
+for _,obj in ipairs(workspace:GetDescendants())do
+if obj:IsA("Tool")then
+local owned=Players:GetPlayerFromCharacter(obj.Parent)~=nil or(obj.Parent and obj.Parent:IsA("Backpack"))
+if not owned and not seen[obj]and MatchesWeaponName(obj.Name)then
+seen[obj]=true;local h=obj:FindFirstChild("Handle")or obj:FindFirstChildWhichIsA("BasePart",true)
+if h then table.insert(list,{targetObj=obj,part=h,pos=h.Position})end
+end
+elseif(obj:IsA("ProximityPrompt")or obj:IsA("ClickDetector"))and obj.Enabled then
+local pn=obj.Parent and obj.Parent.Name or "";local gn=(obj.Parent and obj.Parent.Parent)and obj.Parent.Parent.Name or ""
+local pt=obj:IsA("ProximityPrompt")and(obj.ActionText.." "..obj.ObjectText)or ""
+if MatchesWeaponName(obj.Name.." "..pn.." "..gn.." "..pt)and not seen[obj]then
+seen[obj]=true;local pos=GetTargetPosition(obj)
+if pos then table.insert(list,{targetObj=obj,part=obj.Parent,pos=pos})end
+end
+end
+end
+return list
+end
+local function FindInteractiveByKeywords(kwds,req)
+local m={}
+for _,obj in ipairs(workspace:GetDescendants())do
+local ii=obj:IsA("ProximityPrompt")or obj:IsA("ClickDetector")
+if req and not ii then continue end
+if ii and obj:IsA("ProximityPrompt")and not obj.Enabled then continue end
+if not req and not(ii or obj:IsA("Model")or obj:IsA("BasePart"))then continue end
+local pn=obj.Parent and obj.Parent.Name or "";local gn=(obj.Parent and obj.Parent.Parent)and obj.Parent.Parent.Name or ""
+local pt=obj:IsA("ProximityPrompt")and(obj.ActionText.." "..obj.ObjectText)or ""
+local ft=(obj.Name.." "..pn.." "..gn.." "..pt):lower()
+for _,k in ipairs(kwds)do if ft:find(k,1,true)then local pos=GetTargetPosition(obj);if pos then table.insert(m,{obj=obj,pos=pos})end;break end end
+end
+return m
+end
+local function GetNearestEntry(es)
+local char=LocalPlayer.Character;local hrp=char and char:FindFirstChild("HumanoidRootPart")
+if not hrp or #es==0 then return nil end
+local best,bd=nil,math.huge
+for _,i in ipairs(es)do local d=(hrp.Position-i.pos).Magnitude;if d<bd then bd=d;best=i end end
+return best
+end
+local function HasToolMatching(kwds)
+local char=LocalPlayer.Character;local bp=LocalPlayer:FindFirstChild("Backpack")
+local function chk(c)
+if not c then return nil end
+for _,i in ipairs(c:GetChildren())do if i:IsA("Tool")then local n=i.Name:lower();for _,k in ipairs(kwds)do if n:find(k,1,true)then return i end end end end
+return nil
+end
+return chk(char) or chk(bp)
+end
+local function EquipToolMatching(kwds)
+local t=HasToolMatching(kwds);local h=LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+if t and h and t.Parent~=LocalPlayer.Character then pcall(function()h:EquipTool(t)end);task.wait(0.25)end
+return t
+end
+task.spawn(function()
+while true do
+if Config.AutoCollectTools then
+local n=GetNearestEntry(FindWeaponDropTargets())
+if n and n.pos then
+if SafeTweenAvoid(n.pos,Config.TweenSpeed,function()return Config.AutoCollectTools end)and Config.AutoCollectTools then
+TriggerObjectInteract(n.targetObj)
+pcall(function()local mh=LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart");if mh and n.part and n.part:IsA("BasePart")and firetouchinterest then firetouchinterest(mh,n.part,0);task.wait(0.08);firetouchinterest(mh,n.part,1)end end)
+task.wait(0.6)
+end
+else task.wait(0.8)end
+end
+task.wait(0.4)
+end
+end)
+task.spawn(function()
+local lk={"lixo","saco","trash","garbage","gari"}
+while true do
+if Config.AutoGari then
+local n=GetNearestEntry(FindInteractiveByKeywords(lk,true))
+if n then if SafeTweenAvoid(n.pos,Config.TweenSpeed,function()return Config.AutoGari end)and Config.AutoGari then TriggerObjectInteract(n.obj);task.wait(0.6)end
+else task.wait(1)end
+end
+task.wait(0.4)
+end
+end)
+task.spawn(function()
+local vk,sk={"vara","pesca","rod","fishing"},{"pescar","pescaria","lago","pier","fish","vara"}
+while true do
+if Config.AutoPesca then
+if not HasToolMatching(vk)then AttemptPurchaseItem(vk,function()return Config.AutoPesca end)end
+EquipToolMatching(vk)
+local spots=FindInteractiveByKeywords(sk,true);if #spots==0 then spots=FindInteractiveByKeywords(sk,false)end
+local spot=GetNearestEntry(spots)
+if spot and Config.AutoPesca then
+if SafeTweenAvoid(spot.pos,Config.TweenSpeed,function()return Config.AutoPesca end)then
+while Config.AutoPesca do EquipToolMatching(vk);TriggerObjectInteract(spot.obj);local el=0;while el<10 and Config.AutoPesca do task.wait(0.3);el+=0.3 end end
+end
+else task.wait(1)end
+end
+task.wait(0.4)
+end
+end)
+task.spawn(function()
+local tk,pk={"tesoura","scissor","alicate","podador"},{"essencia","essência","planta","cortar","colher","ilegal","folha"}
+while true do
+if Config.AutoEssencia then
+if not HasToolMatching(tk)then AttemptPurchaseItem(tk,function()return Config.AutoEssencia end)end
+EquipToolMatching(tk)
+local pl=FindInteractiveByKeywords(pk,true);if #pl==0 then pl=FindInteractiveByKeywords(pk,false)end
+local ap=GetNearestEntry(pl)
+if ap and Config.AutoEssencia then
+if SafeTweenAvoid(ap.pos,Config.TweenSpeed,function()return Config.AutoEssencia end)and Config.AutoEssencia then EquipToolMatching(tk);TriggerObjectInteract(ap.obj);task.wait(0.8)end
+else task.wait(1)end
+end
+task.wait(0.4)
+end
+end)
+local SAVABLE_KEYS={"Aimbot","SilentAim","ShowAimbotBtn","ShowSilentBtn","SafezoneCheckAimbot","SafezoneCheckSilent","SafezoneCheckKillaura","IgnoreADM","TargetPart","HitChance","BodyShotsBeforeHead","PrioLessHealth","PrioClosest","Smoothness","TargetLock","Wallbang","ThroughCars","IgnoreTires","ExtendedRange","MaxRange","MultiHit","MaxTargetsPerShot","IgnoreWalls","IgnoreDead","IgnoreFriends","HideFOV","FOVCircle","RainbowFOV","FOVRadius","BoxESP","BoxESPv2","BoxESP3D","HealthBar","HPBarPosition","NameESP","DistanceESP","RankESP","AvatarLensESP","AvatarLensSize","ToolESP","ToolESPv2","SkeletonESP","PlayerHighlight","DynamicESP","HeadDotESP","ViewLineESP","ChineseHatESP","RainbowESP","CustomColorESP","ESPColorName","BoxThickness","MaxESPDistance","TeamCheck","Tracers","TracerOrigin","TracerTarget","TweenSpeed","AutoCollectTools","AutoGari","AutoPesca","AutoEssencia","SpeedBypassEnabled","SpeedBoostAmount","SmartFlyEnabled","SmartFlySpeed","StaffCounter","StaffJoinAlert","StaffLeaveAlert","AutoLockpick","NoLockpickBlur","MoreLockpickTime","InstantLockpick","FreeCamera","FreeCamSpeed","FPSUnlocker","FPSLimit","UnlimitedFPS","AuraAlgemar","UIScale","UITransparency"}
+local function HasFileAPI()
+return(typeof(writefile)=="function" or type(writefile)=="function")and(typeof(readfile)=="function" or type(readfile)=="function")and(typeof(isfile)=="function" or type(isfile)=="function")
+end
+local function GetAccountFilePath()
+local folder="DarkHubSintonia_Profiles"
+pcall(function()if(typeof(makefolder)=="function" or type(makefolder)=="function")and not(isfile and isfile(folder))then makefolder(folder)end end)
+return folder.."/acc_"..tostring(LocalPlayer.UserId)..".json"
+end
+local function LoadAccountDatabase()
+local def={ActiveProfile=nil,Profiles={}}
+if HasFileAPI()then
+local path=GetAccountFilePath();local ok,ex=pcall(isfile,path)
+if ok and ex then
+local rOk,cnt=pcall(readfile,path)
+if rOk and type(cnt)=="string" and #cnt>0 then
+local dOk,dec=pcall(function()return HttpService:JSONDecode(cnt)end)
+if dOk and type(dec)=="table" then dec.Profiles=type(dec.Profiles)=="table" and dec.Profiles or {};return dec end
+end
+end
+elseif MemoryStore[LocalPlayer.UserId]then return MemoryStore[LocalPlayer.UserId]end
+return def
+end
+local function SaveAccountDatabase(db)
+MemoryStore[LocalPlayer.UserId]=db
+if HasFileAPI()then pcall(function()writefile(GetAccountFilePath(),HttpService:JSONEncode(db))end)end
+end
+local function CaptureCurrentConfig()
+local s={};for _,k in ipairs(SAVABLE_KEYS)do s[k]=Config[k]end;return s
+end
+local ApplyFPSCap
+local function ApplySnapshotToConfig(snap)
+if type(snap)~="table" then return end
+for _,k in ipairs(SAVABLE_KEYS)do if snap[k]~=nil then Config[k]=snap[k]end end
+Config.ESPColor=GetESPColorByName(Config.ESPColorName)
+if type(ApplyFPSCap)=="function" then ApplyFPSCap()end
+if type(RefreshAllUI)=="function" then RefreshAllUI()end
+end
+local function SaveNamedProfile(pn)
+local cn=tostring(pn or ""):gsub("^%s+",""):gsub("%s+$","")
+if cn=="" then Notify("Perfis","Digite um nome para a configuração (ex.: xfac).",3);return false end
+local db=LoadAccountDatabase();db.Profiles[cn]=CaptureCurrentConfig();db.ActiveProfile=cn;SaveAccountDatabase(db)
+if type(RefreshProfilesUI)=="function" then RefreshProfilesUI()end
+Notify("Perfil Salvo","Configuração '"..cn.."' salva nesta conta!",4);return true
+end
+local function LoadNamedProfile(pn)
+local db=LoadAccountDatabase();local pd=db.Profiles[pn]
+if not pd then Notify("Perfis","Perfil '"..tostring(pn).."' não encontrado.",3);return false end
+db.ActiveProfile=pn;SaveAccountDatabase(db);ApplySnapshotToConfig(pd)
+if type(RefreshProfilesUI)=="function" then RefreshProfilesUI()end
+Notify("Perfil Ativado","Configuração '"..pn.."' aplicada!",4);return true
+end
+local function DeleteNamedProfile(pn)
+local db=LoadAccountDatabase();if not db.Profiles[pn]then return false end
+db.Profiles[pn]=nil;if db.ActiveProfile==pn then db.ActiveProfile=nil end;SaveAccountDatabase(db)
+if type(RefreshProfilesUI)=="function" then RefreshProfilesUI()end
+Notify("Perfil Removido","Configuração '"..pn.."' apagada.",3);return true
+end
+local function IsStaff(p)
+if not p then return false end
+local n,d,t=(p.Name or ""):lower(),(p.DisplayName or ""):lower(),p.Team and(p.Team.Name or ""):lower() or ""
+return(n:find("admin")or n:find("mod")or n:find("staff")or d:find("admin")or d:find("mod")or d:find("staff")or t:find("admin")or t:find("mod")or t:find("staff"))~=nil
+end
+local function IsFriend(p) local ok,r=pcall(function()return LocalPlayer:IsFriendsWith(p.UserId)end);return ok and r or false end
+local function GetRainbowColor(s) return Color3.fromHSV((os.clock()*(s or 0.25))%1,0.9,1) end
+local function GetActiveESPColor() return Config.RainbowESP and GetRainbowColor(0.3) or Config.ESPColor end
+local function GetDistance(p)
+local hrp=p.Character and p.Character:FindFirstChild("HumanoidRootPart");local cam=workspace.CurrentCamera
+if not hrp or not cam then return math.huge end
+return(cam.CFrame.Position-hrp.Position).Magnitude
+end
+local function IsVisible(tp,tc)
+if Config.IgnoreWalls or Config.Wallbang then return true end
+local cam=workspace.CurrentCamera;if not cam or not tp then return false end
+local params=RaycastParams.new();params.FilterType=Enum.RaycastFilterType.Exclude
+local ig={LocalPlayer.Character};if tc then table.insert(ig,tc)end;params.FilterDescendantsInstances=ig
+return workspace:Raycast(cam.CFrame.Position,tp.Position-cam.CFrame.Position,params)==nil
+end
+local function ShouldSkipPlayer(p)
+if not p or p==LocalPlayer or IgnoredPlayers[p.Name]then return true end
+if Config.TeamCheck and p.Team==LocalPlayer.Team then return true end
+if Config.IgnoreADM and IsStaff(p)then return true end
+if Config.IgnoreFriends and IsFriend(p)then return true end
+local char=p.Character;local hum=char and char:FindFirstChildOfClass("Humanoid")
+if not char or not hum or(Config.IgnoreDead and hum.Health<=0)then return true end
+return false
+end
+local function GetBestTarget()
+local cam=workspace.CurrentCamera;if not cam then return nil end
+local bp,bs,ctr,md=nil,math.huge,cam.ViewportSize/2,Config.ExtendedRange and Config.MaxRange or Config.MaxESPDistance
+for _,p in ipairs(Players:GetPlayers())do
+if not ShouldSkipPlayer(p)then
+local char=p.Character;local hum=char:FindFirstChildOfClass("Humanoid")
+local pn=(Config.BodyShotsBeforeHead>0 and ShotsOnCurrent<Config.BodyShotsBeforeHead)and "HumanoidRootPart" or Config.TargetPart
+local part=char:FindFirstChild(pn)or char:FindFirstChild("HumanoidRootPart")
+if part and IsVisible(part,char)then
+local d3=GetDistance(p)
+if d3<=md then
+local sp,os2=cam:WorldToViewportPoint(part.Position)
+if os2 then
+local df=(Vector2.new(sp.X,sp.Y)-ctr).Magnitude
+if df<=Config.FOVRadius then
+local sc=Config.PrioLessHealth and hum and(hum.Health*5+df*0.2)or(Config.PrioClosest and d3 or df)
+if sc<bs then bs=sc;bp=p end
+end
+end
+end
+end
+end
+end
+return bp
+end
+local function ApplyAimbot(t)
+local cam=workspace.CurrentCamera;if not cam or not t or not t.Character then return end
+if math.random(1,100)>Config.HitChance then return end
+local pn=(Config.BodyShotsBeforeHead>0 and ShotsOnCurrent<Config.BodyShotsBeforeHead)and "HumanoidRootPart" or Config.TargetPart
+local tp=t.Character:FindFirstChild(pn)or t.Character:FindFirstChild("HumanoidRootPart")
+if not tp then return end
+cam.CFrame=cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position,tp.Position),math.clamp(1-Config.Smoothness,0.05,1))
+end
+local BONE_PAIRS={{"Head","UpperTorso"},{"UpperTorso","LowerTorso"},{"UpperTorso","LeftUpperArm"},{"LeftUpperArm","LeftLowerArm"},{"LeftLowerArm","LeftHand"},{"UpperTorso","RightUpperArm"},{"RightUpperArm","RightLowerArm"},{"RightLowerArm","RightHand"},{"LowerTorso","LeftUpperLeg"},{"LeftUpperLeg","LeftLowerLeg"},{"LeftLowerLeg","LeftFoot"},{"LowerTorso","RightUpperLeg"},{"RightUpperLeg","RightLowerLeg"},{"RightLowerLeg","RightFoot"},{"Head","Torso"},{"Torso","Left Arm"},{"Torso","Right Arm"},{"Torso","Left Leg"},{"Torso","Right Leg"}}
+local function NewDraw(cn,props) local o=Drawing.new(cn);for k,v in pairs(props)do o[k]=v end;return o end
+local function ClearPlayerVisuals(p)
+local e=VisualCache[p];if not e then return end
+for _,v in pairs(e)do if type(v)=="table" then for _,s in pairs(v)do SafeRemove(s)end else SafeRemove(v)end end
+VisualCache[p]=nil
+end
+local function HideEntry(e)
+if not e then return end
+pcall(function()
+for _,k in ipairs({"BoxOutline","Box","BoxV2","HealthBg","Health","Name","Distance","Rank","Tool","HeadDot","ViewLine","Tracer"})do if e[k]then e[k].Visible=false end end
+if e.Highlight then e.Highlight.Enabled=false end
+if e.Bones then for _,l in ipairs(e.Bones)do l.Visible=false end end
+end)
+end
+local function BuildPlayerVisuals(p)
+if not HAS_DRAWING or p==LocalPlayer then return end
+ClearPlayerVisuals(p)
+local char=p.Character;if not char then return end
+local hrp,head=char:FindFirstChild("HumanoidRootPart"),char:FindFirstChild("Head")
+if not hrp or not head then return end
+local e={}
+local ok=pcall(function()
+e.BoxOutline=NewDraw("Square",{Thickness=Config.BoxThickness+2,Color=Color3.fromRGB(0,0,0),Filled=false,Transparency=1,Visible=false})
+e.Box=NewDraw("Square",{Thickness=Config.BoxThickness,Color=Config.ESPColor,Filled=false,Transparency=1,Visible=false})
+e.BoxV2=NewDraw("Square",{Thickness=1,Color=Config.ESPColor,Filled=true,Transparency=0.18,Visible=false})
+e.HealthBg=NewDraw("Square",{Thickness=1,Color=Color3.fromRGB(10,10,10),Filled=true,Transparency=0.9,Visible=false})
+e.Health=NewDraw("Square",{Thickness=1,Color=Color3.fromRGB(0,255,90),Filled=true,Transparency=1,Visible=false})
+e.Name=NewDraw("Text",{Size=15,Center=true,Outline=true,OutlineColor=Color3.fromRGB(0,0,0),Color=Color3.fromRGB(255,255,255),Transparency=1,Visible=false})
+e.Distance=NewDraw("Text",{Size=13,Center=true,Outline=true,OutlineColor=Color3.fromRGB(0,0,0),Color=Color3.fromRGB(255,230,120),Transparency=1,Visible=false})
+e.Rank=NewDraw("Text",{Size=12,Center=true,Outline=true,OutlineColor=Color3.fromRGB(0,0,0),Color=Color3.fromRGB(120,210,255),Transparency=1,Visible=false})
+e.Tool=NewDraw("Text",{Size=12,Center=true,Outline=true,OutlineColor=Color3.fromRGB(0,0,0),Color=Color3.fromRGB(255,170,80),Transparency=1,Visible=false})
+e.HeadDot=NewDraw("Circle",{Radius=4,NumSides=20,Filled=true,Color=Config.ESPColor,Transparency=1,Visible=false})
+e.ViewLine=NewDraw("Line",{Thickness=2,Color=Color3.fromRGB(255,255,0),Transparency=1,Visible=false})
+e.Tracer=NewDraw("Line",{Thickness=1.5,Color=Config.ESPColor,Transparency=1,Visible=false})
+e.Bones={}
+for i=1,#BONE_PAIRS do e.Bones[i]=NewDraw("Line",{Thickness=1.8,Color=Config.ESPColor,Transparency=1,Visible=false})end
+local hl=Instance.new("Highlight");hl.Name="Adornee_"..tostring(math.random(100000,999999));hl.Adornee=char;hl.FillColor=Config.ESPColor;hl.FillTransparency=0.45;hl.OutlineColor=Color3.fromRGB(255,255,255);hl.OutlineTransparency=0;hl.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop;hl.Enabled=false;hl.Parent=GetSafeUIContainer()
+e.Highlight=hl
+end)
+if ok then VisualCache[p]=e else ClearPlayerVisuals(p)end
+end
+local function RefreshVisuals()
+if not HAS_DRAWING then return end
+local cam=workspace.CurrentCamera;if not cam then return end
+local ac,vp=GetActiveESPColor(),cam.ViewportSize
+for p,e in pairs(VisualCache)do
+if not p or not p.Parent then ClearPlayerVisuals(p);continue end
+local char=p.Character;local hrp,head,hum=char and char:FindFirstChild("HumanoidRootPart"),char and char:FindFirstChild("Head"),char and char:FindFirstChildOfClass("Humanoid")
+if not(hrp and head and hum)then ClearPlayerVisuals(p);continue end
+if(Config.TeamCheck and p.Team==LocalPlayer.Team)or(Config.IgnoreDead and hum.Health<=0)then HideEntry(e);continue end
+local dist=GetDistance(p)
+if dist>Config.MaxESPDistance then HideEntry(e);continue end
+local sp,os2=cam:WorldToViewportPoint(hrp.Position)
+if not os2 then HideEntry(e);continue end
+pcall(function()
+local hs,fs=cam:WorldToViewportPoint(head.Position+Vector3.new(0,0.5,0)),cam:WorldToViewportPoint(hrp.Position-Vector3.new(0,3,0))
+local h=math.max(math.abs(fs.Y-hs.Y),18);local w=h*0.58;local tl=Vector2.new(sp.X-w/2,hs.Y)
+local sb=Config.BoxESP or Config.BoxESPv2 or Config.BoxESP3D
+e.BoxOutline.Thickness=Config.BoxThickness+2;e.BoxOutline.Size=Vector2.new(w,h);e.BoxOutline.Position=tl;e.BoxOutline.Visible=sb
+e.Box.Thickness=Config.BoxThickness;e.Box.Color=ac;e.Box.Size=Vector2.new(w,h);e.Box.Position=tl;e.Box.Visible=sb
+e.BoxV2.Color=ac;e.BoxV2.Size=Vector2.new(w,h);e.BoxV2.Position=tl;e.BoxV2.Visible=Config.BoxESPv2
+local hpr=math.clamp(hum.Health/math.max(hum.MaxHealth,1),0,1)
+if Config.HealthBar then
+if Config.HPBarPosition=="Topo" then e.HealthBg.Size=Vector2.new(w,5);e.HealthBg.Position=Vector2.new(tl.X,tl.Y-8);e.Health.Size=Vector2.new(w*hpr,3);e.Health.Position=Vector2.new(tl.X,tl.Y-7)
+elseif Config.HPBarPosition=="Baixo" then e.HealthBg.Size=Vector2.new(w,5);e.HealthBg.Position=Vector2.new(tl.X,tl.Y+h+3);e.Health.Size=Vector2.new(w*hpr,3);e.Health.Position=Vector2.new(tl.X,tl.Y+h+4)
+else e.HealthBg.Size=Vector2.new(5,h);e.HealthBg.Position=Vector2.new(tl.X-8,tl.Y);e.Health.Size=Vector2.new(3,h*hpr);e.Health.Position=Vector2.new(tl.X-7,tl.Y+h*(1-hpr))end
+e.Health.Color=Color3.fromRGB(255*(1-hpr),255*hpr,40);e.HealthBg.Visible=true;e.Health.Visible=true
+else e.HealthBg.Visible=false;e.Health.Visible=false end
+e.Name.Text=string.format("%s (@%s)",p.DisplayName,p.Name);e.Name.Color=ac;e.Name.Position=Vector2.new(sp.X,tl.Y-(Config.HPBarPosition=="Topo" and 24 or 17));e.Name.Visible=Config.NameESP
+local by=tl.Y+h+(Config.HPBarPosition=="Baixo" and 10 or 4)
+if Config.DistanceESP then e.Distance.Text=string.format("[%d m]",math.floor(dist));e.Distance.Position=Vector2.new(sp.X,by);e.Distance.Visible=true;by+=14 else e.Distance.Visible=false end
+if Config.RankESP then e.Rank.Text=IsStaff(p)and "STAFF" or(p.Team and p.Team.Name or "Civil");e.Rank.Position=Vector2.new(sp.X,by);e.Rank.Visible=true;by+=14 else e.Rank.Visible=false end
+if Config.ToolESP or Config.ToolESPv2 then local tool=char:FindFirstChildOfClass("Tool");e.Tool.Text=tool and("["..tool.Name.."]")or "[Desarmado]";e.Tool.Position=Vector2.new(sp.X,by);e.Tool.Visible=true else e.Tool.Visible=false end
+local hc=cam:WorldToViewportPoint(head.Position)
+e.HeadDot.Position=Vector2.new(hc.X,hc.Y);e.HeadDot.Color=ac;e.HeadDot.Visible=Config.HeadDotESP
+if Config.ViewLineESP then local le=cam:WorldToViewportPoint(head.Position+head.CFrame.LookVector*8);e.ViewLine.From=Vector2.new(hc.X,hc.Y);e.ViewLine.To=Vector2.new(le.X,le.Y);e.ViewLine.Visible=true else e.ViewLine.Visible=false end
+if Config.Tracers then
+local oy=Config.TracerOrigin=="Centro" and(vp.Y/2)or(Config.TracerOrigin=="Topo" and 0 or vp.Y)
+e.Tracer.From=Vector2.new(vp.X/2,oy);e.Tracer.To=Config.TracerTarget=="Cabeca" and Vector2.new(hc.X,hc.Y)or Vector2.new(sp.X,sp.Y);e.Tracer.Color=ac;e.Tracer.Visible=true
+else e.Tracer.Visible=false end
+for i,pair in ipairs(BONE_PAIRS)do
+local l=e.Bones[i]
+if Config.SkeletonESP then
+local p1,p2=char:FindFirstChild(pair[1]),char:FindFirstChild(pair[2])
+if p1 and p2 then local s1,v1=cam:WorldToViewportPoint(p1.Position);local s2,v2=cam:WorldToViewportPoint(p2.Position);if v1 and v2 then l.From=Vector2.new(s1.X,s1.Y);l.To=Vector2.new(s2.X,s2.Y);l.Color=ac;l.Visible=true else l.Visible=false end else l.Visible=false end
+else l.Visible=false end
+end
+if e.Highlight then e.Highlight.Adornee=char;e.Highlight.Enabled=Config.PlayerHighlight;e.Highlight.FillColor=ac;e.Highlight.OutlineColor=Color3.fromRGB(255,255,255)end
+end)
+end
+end
+local freeCamCFrame,freeCamYaw,freeCamPitch,rotatingFreeCam=nil,0,0,false
+UserInput.InputBegan:Connect(function(i)if i.UserInputType==Enum.UserInputType.MouseButton2 then rotatingFreeCam=true end end)
+UserInput.InputEnded:Connect(function(i)if i.UserInputType==Enum.UserInputType.MouseButton2 then rotatingFreeCam=false end end)
+UserInput.InputChanged:Connect(function(i)
+if Config.FreeCamera and(rotatingFreeCam or i.UserInputType==Enum.UserInputType.Touch)and(i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch)then
+freeCamYaw-=i.Delta.X*0.004;freeCamPitch=math.clamp(freeCamPitch-i.Delta.Y*0.004,-1.45,1.45)
+end
+end)
+RunService.RenderStepped:Connect(function(dt)
+local cam=workspace.CurrentCamera;if not cam then return end
+if Config.FreeCamera then
+if not freeCamCFrame then freeCamCFrame=cam.CFrame;local _,y,_=cam.CFrame:ToEulerAnglesYXZ();freeCamYaw=y;freeCamPitch=0 end
+cam.CameraType=Enum.CameraType.Scriptable;local rot=CFrame.fromEulerAnglesYXZ(freeCamPitch,freeCamYaw,0);local mv=Vector3.zero
+if UserInput:IsKeyDown(Enum.KeyCode.W)then mv+=rot.LookVector end;if UserInput:IsKeyDown(Enum.KeyCode.S)then mv-=rot.LookVector end
+if UserInput:IsKeyDown(Enum.KeyCode.D)then mv+=rot.RightVector end;if UserInput:IsKeyDown(Enum.KeyCode.A)then mv-=rot.RightVector end
+if UserInput:IsKeyDown(Enum.KeyCode.E)then mv+=Vector3.new(0,1,0)end;if UserInput:IsKeyDown(Enum.KeyCode.Q)then mv-=Vector3.new(0,1,0)end
+if mv.Magnitude>0 then mv=mv.Unit*Config.FreeCamSpeed*dt end
+freeCamCFrame=CFrame.new(freeCamCFrame.Position+mv)*rot;cam.CFrame=freeCamCFrame
+elseif freeCamCFrame then freeCamCFrame=nil;cam.CameraType=Enum.CameraType.Custom end
+end)
+local function ScanStaff()
+StaffList={};for _,p in ipairs(Players:GetPlayers())do if IsStaff(p)then table.insert(StaffList,{Name=p.DisplayName,Username=p.Name})end end
+end
+ApplyFPSCap=function()
+pcall(function()if setfpscap then if not Config.FPSUnlocker then setfpscap(60)elseif Config.UnlimitedFPS then setfpscap(9999)else setfpscap(Config.FPSLimit)end end end)
+end
+local frameCount,lastTime=0,os.clock()
+RunService.RenderStepped:Connect(function()
+frameCount+=1;local now=os.clock()
+if now-lastTime>=1 then Config.FPS=frameCount;frameCount=0;lastTime=now;Config.PlayerCount=#Players:GetPlayers();Config.MatchTimer=os.time()-Config.SessionStart end
+end)
+local function MakeFrameDraggable(f)
+local dragging,dragInput,dragStart,startPos=false,nil,nil,nil
+f.InputBegan:Connect(function(i)if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then dragging=true;dragStart=i.Position;startPos=f.Position;i.Changed:Connect(function()if i.UserInputState==Enum.UserInputState.End then dragging=false end end)end end)
+f.InputChanged:Connect(function(i)if i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch then dragInput=i end end)
+UserInput.InputChanged:Connect(function(i)if i==dragInput and dragging then local d=i.Position-dragStart;f.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y)end end)
+end
+local function CreateGUI()
+if GUI then SafeRemove(GUI)end
+local uiSyncCallbacks={};RefreshAllUI=function()for _,fn in ipairs(uiSyncCallbacks)do pcall(fn)end end
+local screenGui=Instance.new("ScreenGui");screenGui.Name="SysOverlay_"..tostring(math.random(10000,99999));screenGui.ResetOnSpawn=false;screenGui.DisplayOrder=999;screenGui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling;screenGui.Parent=GetSafeUIContainer();GUI=screenGui
+local function CreateQuickPill(tt,yp,gt,st,vg)
+local pill=Instance.new("Frame",screenGui);pill.Size=UDim2.new(0,175,0,58);pill.Position=UDim2.new(0.03,0,yp,0);pill.BackgroundColor3=Color3.fromRGB(16,16,16);pill.BorderSizePixel=0;pill.ZIndex=50;pill.Visible=vg();Instance.new("UICorner",pill).CornerRadius=UDim.new(0,10);MakeFrameDraggable(pill)
+local lbl=Instance.new("TextLabel",pill);lbl.Text=tt;lbl.Size=UDim2.new(1,-16,0,22);lbl.Position=UDim2.new(0,10,0,4);lbl.BackgroundTransparency=1;lbl.TextColor3=Config.AccentColor;lbl.Font=Enum.Font.GothamBold;lbl.TextSize=13;lbl.TextXAlignment=Enum.TextXAlignment.Left;lbl.ZIndex=51
+local tb=Instance.new("TextButton",pill);tb.Size=UDim2.new(1,-20,0,24);tb.Position=UDim2.new(0,10,0,28);tb.BackgroundColor3=Color3.fromRGB(35,20,20);tb.TextColor3=Color3.fromRGB(255,255,255);tb.Font=Enum.Font.GothamBold;tb.TextSize=12;tb.BorderSizePixel=0;tb.ZIndex=52;Instance.new("UICorner",tb).CornerRadius=UDim.new(0,6)
+local function sp()pill.Visible=vg();local a=gt();tb.Text=a and "ON" or "OFF";tb.BackgroundColor3=a and Config.AccentColor or Color3.fromRGB(45,45,45)end
+sp();table.insert(uiSyncCallbacks,sp);tb.MouseButton1Click:Connect(function()st(not gt());RefreshAllUI()end)
+end
+CreateQuickPill("AIMBOT",0.25,function()return Config.Aimbot end,function(v)Config.Aimbot=v end,function()return Config.ShowAimbotBtn end)
+CreateQuickPill("SILENT AIM",0.14,function()return Config.SilentAim end,function(v)Config.SilentAim=v end,function()return Config.ShowSilentBtn end)
+local main=Instance.new("Frame",screenGui);main.Name="Main";main.Size=UDim2.new(0,520*Config.UIScale,0,410*Config.UIScale);main.Position=UDim2.new(0.5,-260,0.5,-205);main.BackgroundColor3=Color3.fromRGB(18,18,18);main.BackgroundTransparency=Config.UITransparency;main.BorderSizePixel=0;Instance.new("UICorner",main).CornerRadius=UDim.new(0,10);MakeFrameDraggable(main)
+local titleBar=Instance.new("Frame",main);titleBar.Size=UDim2.new(1,0,0,38);titleBar.BackgroundColor3=Color3.fromRGB(26,26,26);titleBar.BorderSizePixel=0;Instance.new("UICorner",titleBar).CornerRadius=UDim.new(0,10)
+local titleLabel=Instance.new("TextLabel",titleBar);titleLabel.Text="🌑 DARK HUB — SINTONIA RP";titleLabel.Size=UDim2.new(1,-90,1,0);titleLabel.Position=UDim2.new(0,12,0,0);titleLabel.BackgroundTransparency=1;titleLabel.TextColor3=Color3.fromRGB(255,255,255);titleLabel.Font=Enum.Font.GothamBold;titleLabel.TextSize=15;titleLabel.TextXAlignment=Enum.TextXAlignment.Left
+local minimizeBtn=Instance.new("TextButton",titleBar);minimizeBtn.Text="—";minimizeBtn.Size=UDim2.new(0,36,1,0);minimizeBtn.Position=UDim2.new(1,-74,0,0);minimizeBtn.BackgroundColor3=Color3.fromRGB(50,50,50);minimizeBtn.TextColor3=Color3.fromRGB(255,255,255);minimizeBtn.Font=Enum.Font.GothamBold;minimizeBtn.TextSize=16;minimizeBtn.BorderSizePixel=0
+local closeBtn=Instance.new("TextButton",titleBar);closeBtn.Text="✕";closeBtn.Size=UDim2.new(0,36,1,0);closeBtn.Position=UDim2.new(1,-36,0,0);closeBtn.BackgroundColor3=Color3.fromRGB(185,45,45);closeBtn.TextColor3=Color3.fromRGB(255,255,255);closeBtn.Font=Enum.Font.GothamBold;closeBtn.TextSize=15;closeBtn.BorderSizePixel=0
+local reopenBtn=Instance.new("TextButton",screenGui);reopenBtn.Text="🌑";reopenBtn.Size=UDim2.new(0,44,0,44);reopenBtn.Position=UDim2.new(0,18,0.5,-22);reopenBtn.BackgroundColor3=Color3.fromRGB(26,26,26);reopenBtn.TextColor3=Color3.fromRGB(255,255,255);reopenBtn.Font=Enum.Font.GothamBold;reopenBtn.TextSize=20;reopenBtn.BorderSizePixel=0;reopenBtn.Visible=false;Instance.new("UICorner",reopenBtn).CornerRadius=UDim.new(1,0);MakeFrameDraggable(reopenBtn)
+local tabBar=Instance.new("ScrollingFrame",main);tabBar.Size=UDim2.new(1,-12,0,34);tabBar.Position=UDim2.new(0,6,0,42);tabBar.BackgroundColor3=Color3.fromRGB(24,24,24);tabBar.BorderSizePixel=0;tabBar.ScrollingDirection=Enum.ScrollingDirection.X;tabBar.ScrollBarThickness=2;tabBar.CanvasSize=UDim2.new(0,0,0,0);tabBar.AutomaticCanvasSize=Enum.AutomaticSize.X
+local tabLayout=Instance.new("UIListLayout",tabBar);tabLayout.FillDirection=Enum.FillDirection.Horizontal;tabLayout.Padding=UDim.new(0,4)
+local contentFrame=Instance.new("Frame",main);contentFrame.Name="Content";contentFrame.Size=UDim2.new(1,-16,1,-90);contentFrame.Position=UDim2.new(0,8,0,82);contentFrame.BackgroundTransparency=1;contentFrame.ClipsDescendants=true
+local function ShowTab(tn)
+CurrentTab=tn
+for _,c in ipairs(contentFrame:GetChildren())do if c:IsA("ScrollingFrame")then c.Visible=(c.Name==tn)end end
+for n,b in pairs(TabButtons)do b.BackgroundColor3=(n==tn)and Config.AccentColor or Color3.fromRGB(38,38,38)end
+end
+local tabs,pages={"PVP","Visual","Farm","Configs","Servidor","Utils","Stats","Settings"},{}
+for _,tn in ipairs(tabs)do
+local b=Instance.new("TextButton",tabBar);b.Text=tn;b.Size=UDim2.new(0,74,1,0);b.BackgroundColor3=(tn==CurrentTab)and Config.AccentColor or Color3.fromRGB(38,38,38);b.TextColor3=Color3.fromRGB(255,255,255);b.Font=Enum.Font.GothamBold;b.TextSize=12;b.BorderSizePixel=0;Instance.new("UICorner",b).CornerRadius=UDim.new(0,6);b.MouseButton1Click:Connect(function()ShowTab(tn)end);TabButtons[tn]=b
+local p=Instance.new("ScrollingFrame",contentFrame);p.Name=tn;p.Size=UDim2.new(1,0,1,0);p.BackgroundTransparency=1;p.Visible=(tn==CurrentTab);p.ScrollingEnabled=true;p.ScrollingDirection=Enum.ScrollingDirection.Y;p.ScrollBarThickness=5;p.ScrollBarImageColor3=Config.AccentColor;p.BorderSizePixel=0;p.CanvasSize=UDim2.new(0,0,0,0);p.AutomaticCanvasSize=Enum.AutomaticSize.Y
+local l=Instance.new("UIListLayout",p);l.Padding=UDim.new(0,6);l.SortOrder=Enum.SortOrder.LayoutOrder
+local pad=Instance.new("UIPadding",p);pad.PaddingRight=UDim.new(0,8);pad.PaddingBottom=UDim.new(0,12)
+pages[tn]=p
+end
+local function AddSection(par,t)
+local h=Instance.new("TextLabel",par);h.Text="  "..t;h.Size=UDim2.new(1,0,0,24);h.BackgroundColor3=Color3.fromRGB(30,30,30);h.TextColor3=Config.AccentColor;h.Font=Enum.Font.GothamBold;h.TextSize=13;h.TextXAlignment=Enum.TextXAlignment.Left;h.BorderSizePixel=0;Instance.new("UICorner",h).CornerRadius=UDim.new(0,6)
+end
+local function AddToggle(par,t,gt,st)
+local f=Instance.new("Frame",par);f.Size=UDim2.new(1,0,0,30);f.BackgroundColor3=Color3.fromRGB(24,24,24);f.BorderSizePixel=0;Instance.new("UICorner",f).CornerRadius=UDim.new(0,6)
+local l=Instance.new("TextLabel",f);l.Text="  "..t;l.Size=UDim2.new(1,-64,1,0);l.BackgroundTransparency=1;l.TextColor3=Color3.fromRGB(235,235,235);l.Font=Enum.Font.Gotham;l.TextSize=13;l.TextXAlignment=Enum.TextXAlignment.Left
+local b=Instance.new("TextButton",f);b.Size=UDim2.new(0,48,0,22);b.Position=UDim2.new(1,-54,0.5,-11);b.TextColor3=Color3.fromRGB(255,255,255);b.Font=Enum.Font.GothamBold;b.TextSize=11;b.BorderSizePixel=0;Instance.new("UICorner",b).CornerRadius=UDim.new(0,11)
+local function s()local a=gt();b.Text=a and "ON" or "OFF";b.BackgroundColor3=a and Config.AccentColor or Color3.fromRGB(55,55,55)end
+s();table.insert(uiSyncCallbacks,s);b.MouseButton1Click:Connect(function()st(not gt());RefreshAllUI()end)
+end
+local function AddSlider(par,t,mn,mx,dec,gt,st)
+local f=Instance.new("Frame",par);f.Size=UDim2.new(1,0,0,48);f.BackgroundColor3=Color3.fromRGB(24,24,24);f.BorderSizePixel=0;Instance.new("UICorner",f).CornerRadius=UDim.new(0,6)
+local l=Instance.new("TextLabel",f);l.Size=UDim2.new(1,-16,0,20);l.Position=UDim2.new(0,8,0,2);l.BackgroundTransparency=1;l.TextColor3=Color3.fromRGB(235,235,235);l.Font=Enum.Font.Gotham;l.TextSize=12;l.TextXAlignment=Enum.TextXAlignment.Left;l.Text=t
+local bar=Instance.new("TextButton",f);bar.Text="";bar.AutoButtonColor=false;bar.Size=UDim2.new(1,-16,0,16);bar.Position=UDim2.new(0,8,0,24);bar.BackgroundColor3=Color3.fromRGB(45,45,45);bar.BorderSizePixel=0;Instance.new("UICorner",bar).CornerRadius=UDim.new(0,6)
+local fill=Instance.new("Frame",bar);fill.BackgroundColor3=Config.AccentColor;fill.BorderSizePixel=0;Instance.new("UICorner",fill).CornerRadius=UDim.new(0,6)
+local vt=Instance.new("TextLabel",bar);vt.Size=UDim2.new(1,0,1,0);vt.BackgroundTransparency=1;vt.TextColor3=Color3.fromRGB(255,255,255);vt.Font=Enum.Font.GothamBold;vt.TextSize=11;vt.ZIndex=2
+local function fv(v)return(dec and dec>0)and string.format("%."..dec.."f",v)or tostring(math.floor(v+0.5))end
+local function s()local c=math.clamp(gt(),mn,mx);fill.Size=UDim2.new((c-mn)/math.max(mx-mn,0.0001),0,1,0);vt.Text=fv(c).."/"..fv(mx)end
+s();table.insert(uiSyncCallbacks,s)
+local drg=false
+local function uf(px)
+local ap,as=bar.AbsolutePosition.X,bar.AbsoluteSize.X;if as<=0 then return end
+local raw=mn+(mx-mn)*math.clamp((px-ap)/as,0,1)
+st((dec and dec>0)and(math.floor(raw*(10^dec)+0.5)/(10^dec))or math.floor(raw+0.5));s()
+end
+bar.InputBegan:Connect(function(i)if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then drg=true;uf(i.Position.X)end end)
+UserInput.InputChanged:Connect(function(i)if drg and(i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch)then uf(i.Position.X)end end)
+UserInput.InputEnded:Connect(function(i)if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then drg=false end end)
+end
+local function AddDropdown(par,t,opts,gt,st)
+local f=Instance.new("Frame",par);f.Size=UDim2.new(1,0,0,32);f.BackgroundColor3=Color3.fromRGB(24,24,24);f.BorderSizePixel=0;Instance.new("UICorner",f).CornerRadius=UDim.new(0,6)
+local l=Instance.new("TextLabel",f);l.Text="  "..t;l.Size=UDim2.new(0.55,0,1,0);l.BackgroundTransparency=1;l.TextColor3=Color3.fromRGB(235,235,235);l.Font=Enum.Font.Gotham;l.TextSize=13;l.TextXAlignment=Enum.TextXAlignment.Left
+local b=Instance.new("TextButton",f);b.Size=UDim2.new(0.42,-8,0,24);b.Position=UDim2.new(0.58,0,0.5,-12);b.BackgroundColor3=Color3.fromRGB(40,40,40);b.TextColor3=Color3.fromRGB(255,255,255);b.Font=Enum.Font.GothamBold;b.TextSize=12;b.BorderSizePixel=0;Instance.new("UICorner",b).CornerRadius=UDim.new(0,6)
+local function s()b.Text=tostring(gt()).."  ▾"end
+s();table.insert(uiSyncCallbacks,s);b.MouseButton1Click:Connect(function()st(opts[((table.find(opts,gt()) or 1)%#opts)+1]);RefreshAllUI()end)
+end
+local function AddButton(par,t,cb)
+local b=Instance.new("TextButton",par);b.Size=UDim2.new(1,0,0,30);b.BackgroundColor3=Color3.fromRGB(40,40,40);b.Text=t;b.TextColor3=Color3.fromRGB(255,255,255);b.Font=Enum.Font.GothamBold;b.TextSize=12;b.BorderSizePixel=0;Instance.new("UICorner",b).CornerRadius=UDim.new(0,6)
+b.MouseButton1Click:Connect(function()if cb then cb()end end)
+end
+local pvp=pages["PVP"]
+AddSection(pvp,"Aimbot & Silent Aim")
+AddToggle(pvp,"Aimbot",function()return Config.Aimbot end,function(v)Config.Aimbot=v end)
+AddToggle(pvp,"Silent Aim",function()return Config.SilentAim end,function(v)Config.SilentAim=v end)
+AddToggle(pvp,"Mostrar Botão Aimbot",function()return Config.ShowAimbotBtn end,function(v)Config.ShowAimbotBtn=v end)
+AddToggle(pvp,"Mostrar Botão Silent aim",function()return Config.ShowSilentBtn end,function(v)Config.ShowSilentBtn=v end)
+AddSection(pvp,"Safezone & Alvo")
+AddToggle(pvp,"Safezone Check Aimbot",function()return Config.SafezoneCheckAimbot end,function(v)Config.SafezoneCheckAimbot=v end)
+AddToggle(pvp,"Safezone Check Silent Aim",function()return Config.SafezoneCheckSilent end,function(v)Config.SafezoneCheckSilent=v end)
+AddToggle(pvp,"Safezone Check Killaura",function()return Config.SafezoneCheckKillaura end,function(v)Config.SafezoneCheckKillaura=v end)
+AddToggle(pvp,"Ignorar ADM",function()return Config.IgnoreADM end,function(v)Config.IgnoreADM=v end)
+AddDropdown(pvp,"Focar em",{"Head","HumanoidRootPart"},function()return Config.TargetPart end,function(v)Config.TargetPart=v end)
+AddSlider(pvp,"Hit Chance",0,100,0,function()return Config.HitChance end,function(v)Config.HitChance=v end)
+AddSlider(pvp,"Tiros no Corpo antes da Cabeca",0,29,0,function()return Config.BodyShotsBeforeHead end,function(v)Config.BodyShotsBeforeHead=v end)
+AddSlider(pvp,"Smoothness",0,0.95,2,function()return Config.Smoothness end,function(v)Config.Smoothness=v end)
+AddToggle(pvp,"Prio Menos Vida",function()return Config.PrioLessHealth end,function(v)Config.PrioLessHealth=v end)
+AddToggle(pvp,"Prio Mais Perto",function()return Config.PrioClosest end,function(v)Config.PrioClosest=v end)
+AddSection(pvp,"Penetracao")
+AddToggle(pvp,"Wallbang",function()return Config.Wallbang end,function(v)Config.Wallbang=v end)
+AddToggle(pvp,"Atravessar Carros",function()return Config.ThroughCars end,function(v)Config.ThroughCars=v end)
+AddToggle(pvp,"Ignorar Pneus",function()return Config.IgnoreTires end,function(v)Config.IgnoreTires=v end)
+AddToggle(pvp,"Alcance do tiro maior",function()return Config.ExtendedRange end,function(v)Config.ExtendedRange=v end)
+AddSlider(pvp,"Alcance (studs)",100,10000,0,function()return Config.MaxRange end,function(v)Config.MaxRange=v end)
+AddToggle(pvp,"Multi-hit",function()return Config.MultiHit end,function(v)Config.MultiHit=v end)
+AddSlider(pvp,"Maximo de alvos por tiro",1,10,0,function()return Config.MaxTargetsPerShot end,function(v)Config.MaxTargetsPerShot=v end)
+AddSection(pvp,"FOV e Filtros")
+AddToggle(pvp,"Ignorar Paredes",function()return Config.IgnoreWalls end,function(v)Config.IgnoreWalls=v end)
+AddToggle(pvp,"Ignorar Mortos",function()return Config.IgnoreDead end,function(v)Config.IgnoreDead=v end)
+AddToggle(pvp,"Ignorar Amigos",function()return Config.IgnoreFriends end,function(v)Config.IgnoreFriends=v end)
+AddToggle(pvp,"Ocultar FOV",function()return Config.HideFOV end,function(v)Config.HideFOV=v end)
+AddToggle(pvp,"FOV Colorido",function()return Config.RainbowFOV end,function(v)Config.RainbowFOV=v end)
+AddSlider(pvp,"Tamanho FOV",50,600,0,function()return Config.FOVRadius end,function(v)Config.FOVRadius=v end)
+local vis=pages["Visual"]
+AddSection(vis,"ESP Principal")
+AddToggle(vis,"ESP Box",function()return Config.BoxESP end,function(v)Config.BoxESP=v end)
+AddToggle(vis,"ESP Box v2 (Preenchido)",function()return Config.BoxESPv2 end,function(v)Config.BoxESPv2=v end)
+AddToggle(vis,"ESP Box 3D",function()return Config.BoxESP3D end,function(v)Config.BoxESP3D=v end)
+AddToggle(vis,"ESP HP",function()return Config.HealthBar end,function(v)Config.HealthBar=v end)
+AddDropdown(vis,"Posicao HP Bar",{"Lado","Topo","Baixo"},function()return Config.HPBarPosition end,function(v)Config.HPBarPosition=v end)
+AddToggle(vis,"ESP Nome",function()return Config.NameESP end,function(v)Config.NameESP=v end)
+AddToggle(vis,"ESP Distancia",function()return Config.DistanceESP end,function(v)Config.DistanceESP=v end)
+AddToggle(vis,"ESP Rank",function()return Config.RankESP end,function(v)Config.RankESP=v end)
+AddToggle(vis,"Avatar Lens ESP",function()return Config.AvatarLensESP end,function(v)Config.AvatarLensESP=v end)
+AddSlider(vis,"Avatar Lens Size",20,150,0,function()return Config.AvatarLensSize end,function(v)Config.AvatarLensSize=v end)
+AddToggle(vis,"ESP Tool",function()return Config.ToolESP end,function(v)Config.ToolESP=v end)
+AddToggle(vis,"ESP Tool v2",function()return Config.ToolESPv2 end,function(v)Config.ToolESPv2=v end)
+AddSection(vis,"ESP Avancado & Cores")
+AddToggle(vis,"ESP Skeleton",function()return Config.SkeletonESP end,function(v)Config.SkeletonESP=v end)
+AddToggle(vis,"ESP Highlight",function()return Config.PlayerHighlight end,function(v)Config.PlayerHighlight=v end)
+AddToggle(vis,"ESP Dinamico",function()return Config.DynamicESP end,function(v)Config.DynamicESP=v end)
+AddToggle(vis,"ESP Ponto Cabeca",function()return Config.HeadDotESP end,function(v)Config.HeadDotESP=v end)
+AddToggle(vis,"ESP Linha de Visao",function()return Config.ViewLineESP end,function(v)Config.ViewLineESP=v end)
+AddToggle(vis,"ESP Chapeu Chines",function()return Config.ChineseHatESP end,function(v)Config.ChineseHatESP=v end)
+AddToggle(vis,"ESP Colorido RGB",function()return Config.RainbowESP end,function(v)Config.RainbowESP=v end)
+AddDropdown(vis,"Cor do ESP",{"Vermelho","Verde","Ciano","Amarelo","Roxo","Branco"},function()return Config.ESPColorName end,function(c)Config.ESPColorName=c;Config.ESPColor=GetESPColorByName(c)end)
+AddSlider(vis,"Espessura da Caixa",1,5,0,function()return Config.BoxThickness end,function(v)Config.BoxThickness=v end)
+AddSlider(vis,"Distancia Maxima ESP",100,3000,0,function()return Config.MaxESPDistance end,function(v)Config.MaxESPDistance=v end)
+AddSection(vis,"Linhas & Filtros")
+AddToggle(vis,"Team Check",function()return Config.TeamCheck end,function(v)Config.TeamCheck=v end)
+AddToggle(vis,"Ativar Tracers",function()return Config.Tracers end,function(v)Config.Tracers=v end)
+AddDropdown(vis,"Linha vem do",{"Chao","Centro","Topo"},function()return Config.TracerOrigin end,function(v)Config.TracerOrigin=v end)
+AddDropdown(vis,"Linha gruda no",{"Tronco","Cabeca"},function()return Config.TracerTarget end,function(v)Config.TracerTarget=v end)
+AddButton(vis,"Atualizar Lista Ignore",function()Notify("Lista Ignore","Lista de jogadores atualizada.",3)end)
+local farm=pages["Farm"]
+AddSection(farm,"Locomocao (Velocidade Anti-Cheat)")
+AddSlider(farm,"Velocidade do Tween (studs/s)",14,36,0,function()return Config.TweenSpeed end,function(v)Config.TweenSpeed=v end)
+AddSection(farm,"Trabalhos & Coletas Automaticas")
+AddToggle(farm,"Auto Gari (Coletar Sacos de Lixo)",function()return Config.AutoGari end,function(v)Config.AutoGari=v;if not v then StopCurrentTween()end end)
+AddToggle(farm,"Auto Pesca (Comprar Vara + Loop 10s)",function()return Config.AutoPesca end,function(v)Config.AutoPesca=v;if not v then StopCurrentTween()end end)
+AddToggle(farm,"Auto Essencia (Tesoura + Plantas Ilegal)",function()return Config.AutoEssencia end,function(v)Config.AutoEssencia=v;if not v then StopCurrentTween()end end)
+AddButton(farm,"Parar Movimento Atual",function()Config.AutoGari=false;Config.AutoPesca=false;Config.AutoEssencia=false;Config.AutoCollectTools=false;StopCurrentTween();RefreshAllUI();Notify("Farm","Todas as rotinas foram interrompidas.",3)end)
+local cfgPage=pages["Configs"]
+AddSection(cfgPage,"Salvar Configuração (Ex.: xfac)")
+local nameBox=Instance.new("TextBox",cfgPage);nameBox.Size=UDim2.new(1,0,0,32);nameBox.BackgroundColor3=Color3.fromRGB(28,28,28);nameBox.TextColor3=Color3.fromRGB(255,255,255);nameBox.PlaceholderText="Digite o nome da config (ex.: xfac)...";nameBox.PlaceholderColor3=Color3.fromRGB(140,140,140);nameBox.Font=Enum.Font.Gotham;nameBox.TextSize=13;nameBox.ClearTextOnFocus=false;nameBox.Text="";nameBox.BorderSizePixel=0;Instance.new("UICorner",nameBox).CornerRadius=UDim.new(0,6)
+AddButton(cfgPage,"💾 Salvar Configuração Atual",function()SaveNamedProfile(nameBox.Text)end)
+AddSection(cfgPage,"Perfis Salvos Nesta Conta")
+local activeProfileLabel=Instance.new("TextLabel",cfgPage);activeProfileLabel.Size=UDim2.new(1,0,0,24);activeProfileLabel.BackgroundColor3=Color3.fromRGB(24,24,24);activeProfileLabel.TextColor3=Color3.fromRGB(255,210,110);activeProfileLabel.Font=Enum.Font.GothamBold;activeProfileLabel.TextSize=12;activeProfileLabel.TextXAlignment=Enum.TextXAlignment.Left;activeProfileLabel.Text="  Perfil ativo: Nenhum";Instance.new("UICorner",activeProfileLabel).CornerRadius=UDim.new(0,6)
+local profileListContainer=Instance.new("Frame",cfgPage);profileListContainer.Size=UDim2.new(1,0,0,160);profileListContainer.BackgroundColor3=Color3.fromRGB(22,22,22);profileListContainer.BorderSizePixel=0;Instance.new("UICorner",profileListContainer).CornerRadius=UDim.new(0,6)
+Instance.new("UIListLayout",profileListContainer).Padding=UDim.new(0,4)
+RefreshProfilesUI=function()
+for _,c in ipairs(profileListContainer:GetChildren())do if c:IsA("Frame")or c:IsA("TextLabel")then c:Destroy()end end
+local db=LoadAccountDatabase();activeProfileLabel.Text="  Perfil ativo: "..(db.ActiveProfile or "Nenhum")
+local names={};for pn in pairs(db.Profiles)do table.insert(names,pn)end;table.sort(names)
+if #names==0 then
+local el=Instance.new("TextLabel",profileListContainer);el.Size=UDim2.new(1,-8,0,28);el.Position=UDim2.new(0,4,0,4);el.BackgroundTransparency=1;el.TextColor3=Color3.fromRGB(160,160,160);el.Font=Enum.Font.Gotham;el.TextSize=12;el.Text="Nenhuma config salva ainda. Digite 'xfac' acima e clique em Salvar.";return
+end
+for _,pn in ipairs(names)do
+local ic=(db.ActiveProfile==pn)
+local row=Instance.new("Frame",profileListContainer);row.Size=UDim2.new(1,-8,0,30);row.Position=UDim2.new(0,4,0,0);row.BackgroundColor3=ic and Color3.fromRGB(45,22,22)or Color3.fromRGB(32,32,32);row.BorderSizePixel=0;Instance.new("UICorner",row).CornerRadius=UDim.new(0,6)
+local pl=Instance.new("TextLabel",row);pl.Size=UDim2.new(0.54,-8,1,0);pl.Position=UDim2.new(0,8,0,0);pl.BackgroundTransparency=1;pl.TextColor3=ic and Config.AccentColor or Color3.fromRGB(240,240,240);pl.Font=Enum.Font.GothamBold;pl.TextSize=12;pl.TextXAlignment=Enum.TextXAlignment.Left;pl.Text=(ic and "▶ " or "")..pn
+local ab=Instance.new("TextButton",row);ab.Size=UDim2.new(0.26,0,0,22);ab.Position=UDim2.new(0.56,0,0.5,-11);ab.BackgroundColor3=ic and Config.AccentColor or Color3.fromRGB(55,55,55);ab.TextColor3=Color3.fromRGB(255,255,255);ab.Font=Enum.Font.GothamBold;ab.TextSize=11;ab.Text=ic and "ATIVO" or "ATIVAR";ab.BorderSizePixel=0;Instance.new("UICorner",ab).CornerRadius=UDim.new(0,6)
+local db2=Instance.new("TextButton",row);db2.Size=UDim2.new(0.15,0,0,22);db2.Position=UDim2.new(0.83,0,0.5,-11);db2.BackgroundColor3=Color3.fromRGB(130,35,35);db2.TextColor3=Color3.fromRGB(255,255,255);db2.Font=Enum.Font.GothamBold;db2.TextSize=11;db2.Text="X";db2.BorderSizePixel=0;Instance.new("UICorner",db2).CornerRadius=UDim.new(0,6)
+ab.MouseButton1Click:Connect(function()LoadNamedProfile(pn)end);db2.MouseButton1Click:Connect(function()DeleteNamedProfile(pn)end)
+end
+profileListContainer.Size=UDim2.new(1,0,0,math.max(40,#names*34+8))
+end
+RefreshProfilesUI()
+local srv=pages["Servidor"]
+AddSection(srv,"Staff")
+AddToggle(srv,"Contador Staff",function()return Config.StaffCounter end,function(v)Config.StaffCounter=v end)
+AddToggle(srv,"Alerta Staff Entrou",function()return Config.StaffJoinAlert end,function(v)Config.StaffJoinAlert=v end)
+AddToggle(srv,"Alerta Staff Saiu",function()return Config.StaffLeaveAlert end,function(v)Config.StaffLeaveAlert=v end)
+local staffInfo=Instance.new("TextLabel",srv);staffInfo.Size=UDim2.new(1,0,0,40);staffInfo.BackgroundColor3=Color3.fromRGB(24,24,24);staffInfo.TextColor3=Color3.fromRGB(255,200,200);staffInfo.Font=Enum.Font.Gotham;staffInfo.TextSize=12;staffInfo.TextXAlignment=Enum.TextXAlignment.Left;staffInfo.Text="  Staff online: 0";Instance.new("UICorner",staffInfo).CornerRadius=UDim.new(0,6)
+AddSection(srv,"Ir ate Player (Tween com Desvio)")
+local selectedPlayerName,playerIdx=nil,0
+local tpBtn=Instance.new("TextButton",srv);tpBtn.Size=UDim2.new(1,0,0,30);tpBtn.BackgroundColor3=Color3.fromRGB(35,35,35);tpBtn.Text="Escolher Player: Nenhum";tpBtn.TextColor3=Color3.fromRGB(255,255,255);tpBtn.Font=Enum.Font.Gotham;tpBtn.TextSize=12;tpBtn.BorderSizePixel=0;Instance.new("UICorner",tpBtn).CornerRadius=UDim.new(0,6)
+local function CyclePlayer()
+local list={};for _,p in ipairs(Players:GetPlayers())do if p~=LocalPlayer then table.insert(list,p)end end
+if #list==0 then selectedPlayerName=nil;tpBtn.Text="Escolher Player: Nenhum";return end
+playerIdx=(playerIdx%#list)+1;selectedPlayerName=list[playerIdx].Name;tpBtn.Text="Escolher Player: "..list[playerIdx].DisplayName.." (@"..selectedPlayerName..")"
+end
+tpBtn.MouseButton1Click:Connect(CyclePlayer)
+AddButton(srv,"Ir ate Player (Tween Seguro)",function()
+if not selectedPlayerName then Notify("Movimento","Selecione um jogador primeiro.",3);return end
+local t=Players:FindFirstChild(selectedPlayerName);local hrp=t and t.Character and t.Character:FindFirstChild("HumanoidRootPart")
+if hrp then task.spawn(function()SafeTweenAvoid(hrp.Position+Vector3.new(0,0,3),Config.TweenSpeed)end)end
+end)
+AddButton(srv,"Atualizar Lista de Players",CyclePlayer)
+local utils=pages["Utils"]
+AddSection(utils,"Velocidade & Fly (Controle Suave)")
+AddToggle(utils,"Speed Suave (Anti-Cheat)",function()return Config.SpeedBypassEnabled end,function(v)Config.SpeedBypassEnabled=v;if not v then local h=LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid");if h then h.WalkSpeed=16 end end end)
+AddSlider(utils,"Bonus de Velocidade (+studs)",2,14,0,function()return Config.SpeedBoostAmount end,function(v)Config.SpeedBoostAmount=v end)
+AddToggle(utils,"Smart Fly (Controle Suave)",function()return Config.SmartFlyEnabled end,function(v)Config.SmartFlyEnabled=v;if not v then ResetFlyPhysics()end end)
+AddSlider(utils,"Velocidade do Smart Fly",12,36,0,function()return Config.SmartFlySpeed end,function(v)Config.SmartFlySpeed=v end)
+AddSection(utils,"Coleta Automatica (Apenas Armas)")
+AddToggle(utils,"Coleta Armas (Phantom/Trovao/Oitao/PT/Natalina)",function()return Config.AutoCollectTools end,function(v)Config.AutoCollectTools=v;if not v then StopCurrentTween()end end)
+AddSection(utils,"Lockpick")
+AddToggle(utils,"Auto Lockpick",function()return Config.AutoLockpick end,function(v)Config.AutoLockpick=v end)
+AddToggle(utils,"Sem Blur ao Arrombar",function()return Config.NoLockpickBlur end,function(v)Config.NoLockpickBlur=v end)
+AddToggle(utils,"Mais Tempo e Sem Erro",function()return Config.MoreLockpickTime end,function(v)Config.MoreLockpickTime=v end)
+AddToggle(utils,"Auto Lockpick instantaneo",function()return Config.InstantLockpick end,function(v)Config.InstantLockpick=v end)
+AddSection(utils,"Free Camera")
+AddToggle(utils,"Free Camera",function()return Config.FreeCamera end,function(v)Config.FreeCamera=v end)
+AddSlider(utils,"Velocidade da Free Camera",10,1000,0,function()return Config.FreeCamSpeed end,function(v)Config.FreeCamSpeed=v end)
+AddSection(utils,"FPS Unlocker")
+AddToggle(utils,"FPS Unlocker",function()return Config.FPSUnlocker end,function(v)Config.FPSUnlocker=v;ApplyFPSCap()end)
+AddSlider(utils,"Limite de FPS",30,1000,0,function()return Config.FPSLimit end,function(v)Config.FPSLimit=v;ApplyFPSCap()end)
+AddToggle(utils,"Sem limite de FPS",function()return Config.UnlimitedFPS end,function(v)Config.UnlimitedFPS=v;ApplyFPSCap()end)
+AddSection(utils,"Aura Algemar")
+AddToggle(utils,"Aura Algemar",function()return Config.AuraAlgemar end,function(v)Config.AuraAlgemar=v end)
+local stats=pages["Stats"]
+local statsLabel=Instance.new("TextLabel",stats);statsLabel.Size=UDim2.new(1,0,0,120);statsLabel.BackgroundColor3=Color3.fromRGB(24,24,24);statsLabel.TextColor3=Color3.fromRGB(230,230,230);statsLabel.Font=Enum.Font.Gotham;statsLabel.TextSize=13;statsLabel.TextXAlignment=Enum.TextXAlignment.Left;statsLabel.TextYAlignment=Enum.TextYAlignment.Top;statsLabel.TextWrapped=true;Instance.new("UICorner",statsLabel).CornerRadius=UDim.new(0,6)
+AddButton(stats,"Resetar Estatisticas",function()Config.Shots,Config.Hits,Config.Misses,Config.Headshots,Config.BodyHits,Config.Kills,Config.SessionStart=0,0,0,0,0,0,os.time()end)
+local settings=pages["Settings"]
+AddSlider(settings,"UI Scale",0.6,1.4,2,function()return Config.UIScale end,function(v)Config.UIScale=v;main.Size=UDim2.new(0,520*v,0,410*v)end)
+AddSlider(settings,"Transparencia do Menu",0,0.85,2,function()return Config.UITransparency end,function(v)Config.UITransparency=v;main.BackgroundTransparency=v end)
+minimizeBtn.MouseButton1Click:Connect(function()main.Visible=false;reopenBtn.Visible=Config.ReopenButton end)
+closeBtn.MouseButton1Click:Connect(function()StopCurrentTween();ResetFlyPhysics();SafeRemove(screenGui);GUI=nil end)
+reopenBtn.MouseButton1Click:Connect(function()main.Visible=true;reopenBtn.Visible=false end)
+RunService.RenderStepped:Connect(function()
+if not GUI then return end
+ScanStaff();staffInfo.Text=string.format("  Staff Online: %d",#StaffList)
+local acc=Config.Shots>0 and string.format("%.1f%%",(Config.Hits/Config.Shots)*100)or "0%"
+statsLabel.Text=string.format("\n  FPS: %d  |  Players: %d  |  Sessao: %ds\n  Shots: %d  |  Hits: %d  |  Accuracy: %s\n  Headshots: %d  |  Kills: %d",Config.FPS,Config.PlayerCount,os.time()-Config.SessionStart,Config.Shots,Config.Hits,acc,Config.Headshots,Config.Kills)
+end)
+end
+RunService.RenderStepped:Connect(function()
+if Config.Aimbot then
+local t=Config.TargetLock and Config.LockedTarget or GetBestTarget()
+if t then if Config.TargetLock then Config.LockedTarget=t end;ApplyAimbot(t)
+elseif Config.TargetLock then Config.LockedTarget=nil end
+end
+end)
+RunService.RenderStepped:Connect(function()
+if not HAS_DRAWING then return end
+local cam=workspace.CurrentCamera;if not cam then return end
+if Config.FOVCircle and not Config.HideFOV then
+if not FOVCircleObj then pcall(function()FOVCircleObj=NewDraw("Circle",{Thickness=1.5,NumSides=64,Filled=false,Color=Config.AccentColor,Transparency=1})end)end
+if FOVCircleObj then pcall(function()FOVCircleObj.Radius=Config.FOVRadius;FOVCircleObj.Position=cam.ViewportSize/2;FOVCircleObj.Color=Config.RainbowFOV and GetRainbowColor(0.35)or Config.AccentColor;FOVCircleObj.Visible=true end)end
+elseif FOVCircleObj then pcall(function()FOVCircleObj.Visible=false end)end
+end)
+RunService.RenderStepped:Connect(function()
+if not HAS_DRAWING then return end
+local now=os.clock();if now-lastESPClock<0.016 then return end;lastESPClock=now
+for _,p in ipairs(Players:GetPlayers())do if p~=LocalPlayer and p.Character and not VisualCache[p]then BuildPlayerVisuals(p)end end
+RefreshVisuals()
+end)
+Players.PlayerAdded:Connect(function(p)if IsStaff(p)and Config.StaffJoinAlert then Notify("⚠ STAFF ENTROU",p.DisplayName.." (@"..p.Name..") entrou no servidor.",5)end end)
+Players.PlayerRemoving:Connect(function(p)if IsStaff(p)and Config.StaffLeaveAlert then Notify("⚠ STAFF SAIU",p.DisplayName.." (@"..p.Name..") saiu do servidor.",5)end;ClearPlayerVisuals(p)end)
+CreateGUI()
+ScanStaff()
+do
+local db=LoadAccountDatabase()
+if db.ActiveProfile and db.Profiles[db.ActiveProfile]then
+ApplySnapshotToConfig(db.Profiles[db.ActiveProfile])
+if RefreshProfilesUI then RefreshProfilesUI()end
+Notify("Perfil Carregado","Configuração '"..db.ActiveProfile.."' restaurada.",3)
+end
+end
